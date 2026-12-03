@@ -95,7 +95,7 @@ def main() -> int:
                 return 4
         except Exception as e:  # 네트워크 일시 오류
             log(f"#{attempt} 일시 오류 {type(e).__name__}")
-        time.sleep(90 + random.randint(-30, 30))
+        time.sleep(180 + random.randint(-30, 30))
     log("시간 예산 소진 - 다음 예약 실행에서 이어서 시도")
     return 0
 
