@@ -1,0 +1,46 @@
+name: oci-a1-retry
+
+on:
+  schedule:
+    - cron: "0 * * * *"   # 매시 정각. 실행 중이면 다음 실행은 대기열에서 기다림
+  workflow_dispatch:
+
+concurrency:
+  group: oci-a1-retry
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --disable-pip-version-check -q "oci==2.193.0"
+      - name: Write OCI config from secrets
+        env:
+          OCI_USER: ${{ secrets.OCI_USER }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY: ${{ secrets.OCI_KEY }}
+        run: |
+          umask 077
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
+          {
+            echo "[DEFAULT]"
+            echo "user=$OCI_USER"
+            echo "fingerprint=$OCI_FINGERPRINT"
+            echo "tenancy=$OCI_TENANCY"
+            echo "region=ap-tokyo-1"
+            echo "key_file=~/.oci/key.pem"
+          } > ~/.oci/config
+      - name: Retry launch
+        env:
+          RETRY_MINUTES: "330"
+        run: python retry.py
