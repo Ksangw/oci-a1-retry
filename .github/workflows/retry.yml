@@ -2,7 +2,7 @@ name: oci-a1-retry
 
 on:
   schedule:
-    - cron: "0 * * * *"   # 매시 정각. 실행 중이면 다음 실행은 대기열에서 기다림
+    - cron: "17 * * * *"  # 예비용(매시 17분). 주 경로는 아래 자동 이어가기 단계
   workflow_dispatch:
 
 concurrency:
@@ -11,6 +11,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # 다음 실행을 스스로 시작하는 데 필요
 
 jobs:
   retry:
@@ -44,3 +45,10 @@ jobs:
         env:
           RETRY_MINUTES: "330"
         run: python retry.py
+      # 시간 예산을 다 써서 정상 종료(0)했을 때만 다음 실행을 시작합니다.
+      # 성공(SUCCESS, 종료 코드 1)이나 오류로 끝나면 이 단계는 건너뜁니다.
+      - name: Chain next run
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run retry.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
