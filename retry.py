@@ -2,7 +2,7 @@
 
 - 자격 증명은 워크플로가 Secrets로 ~/.oci/config 에 만듭니다. 이 파일에는 비밀값이 없습니다.
 - 공개 저장소이므로 로그에는 시각·사양·결과 코드만 남기고, IP·OCID·오류 원문은 남기지 않습니다.
-- 이미 같은 이름의 인스턴스가 있으면 바로 끝냅니다(시작 시 1회, 네트워크 오류 뒤에만 재확인. 429 방지로 매 회차 조회는 하지 않음).
+- 이미 같은 이름의 인스턴스가 있으면 바로 끝냅니다.
 - 성공하면 알림 메일을 받도록 일부러 종료 코드 1로 끝냅니다(로그에 SUCCESS 표시).
 """
 from __future__ import annotations
@@ -32,13 +32,6 @@ def log(msg: str) -> None:
     print(f"{datetime.now(KST).strftime('%m-%d %H:%M:%S')} KST {msg}", flush=True)
 
 
-def existing_instance(compute, comp):
-    """같은 이름의 살아 있는 인스턴스를 반환(없으면 None). API 호출 수를 줄이려고 필요할 때만 부른다."""
-    found = [i for i in compute.list_instances(comp, display_name=NAME).data
-             if i.lifecycle_state not in ("TERMINATED", "TERMINATING")]
-    return found[0] if found else None
-
-
 def main() -> int:
     cfg = oci.config.from_file()
     oci.config.validate_config(cfg)
@@ -64,14 +57,14 @@ def main() -> int:
         pub = f.read().strip()
     log(f"시작: image={image.display_name}")
 
-    found = existing_instance(compute, comp)
-    if found:
-        log(f"SUCCESS: {NAME} 존재({found.lifecycle_state}). 이 워크플로를 꺼도 됩니다.")
-        return 1
-
     deadline = datetime.now(timezone.utc) + BUDGET
     attempt = 0
     while datetime.now(timezone.utc) < deadline:
+        existing = [i for i in compute.list_instances(comp, display_name=NAME).data
+                    if i.lifecycle_state not in ("TERMINATED", "TERMINATING")]
+        if existing:
+            log(f"SUCCESS: {NAME} 존재({existing[0].lifecycle_state}). 이 워크플로를 꺼도 됩니다.")
+            return 1
         ocpus, mem = SIZES[attempt % len(SIZES)]
         attempt += 1
         details = oci.core.models.LaunchInstanceDetails(
@@ -102,14 +95,6 @@ def main() -> int:
                 return 4
         except Exception as e:  # 네트워크 일시 오류
             log(f"#{attempt} 일시 오류 {type(e).__name__}")
-            # 응답을 못 받았어도 요청이 접수됐을 수 있으니 이때만 존재 여부를 확인한다.
-            try:
-                found = existing_instance(compute, comp)
-            except Exception:
-                found = None
-            if found:
-                log(f"SUCCESS: {NAME} 존재({found.lifecycle_state}). 이 워크플로를 꺼도 됩니다.")
-                return 1
         time.sleep(180 + random.randint(-30, 30))
     log("시간 예산 소진 - 다음 예약 실행에서 이어서 시도")
     return 0
